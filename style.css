@@ -27,6 +27,8 @@ form button { background: var(--text); color: var(--bg); font-weight: 600; }
 .small { color: var(--dim); font-size: 13px; }
 .outside { color: var(--accent); }
 #more { display: block; width: 100%; margin: 12px 0; }
+/* While a video is open, no other videos are listed */
+body.watching #results, body.watching #more, body.watching #options { display: none; }
 .notice { background: var(--panel); border-radius: 10px; padding: 12px 14px; }
 
 #frame { width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: #000; }
