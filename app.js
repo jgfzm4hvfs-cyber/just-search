@@ -269,6 +269,7 @@ function closeWatch() {
   document.body.classList.remove("watching");
   $("watch").hidden = true;
   renderResults();
+  if (!savedKey()) return showSetup(); // nothing to search with yet
   window.scrollTo(0, state.scroll);
 }
 
