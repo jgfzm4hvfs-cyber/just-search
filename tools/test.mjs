@@ -1,5 +1,6 @@
 // Checks the helpers in logic.js.  Usage: node tools/test.mjs
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const Logic = createRequire(import.meta.url)("../logic.js");
@@ -36,5 +37,11 @@ check(Logic.toVideo(item({ contentDetails: { duration: "PT9M", contentRating: { 
 check(Logic.isShort(Logic.toVideo(item())), true);
 check(Logic.isShort(Logic.toVideo(item({ contentDetails: { duration: "PT3M1S" } }))), false);
 check(Logic.isShort(Logic.toVideo(item({ snippet: { liveBroadcastContent: "live" }, contentDetails: { duration: "P0D" } }))), false);
+
+// The update check compares the ?v= numbers of the open page and the published one
+check(Logic.appVersion(`<link href="style.css?v=3"><script src="logic.js?v=1"></script><script src="app.js?v=12"></script>`),
+  "style.css?v=3 logic.js?v=1 app.js?v=12");
+check(Logic.appVersion("<h1>Not found</h1>"), "");
+check(Logic.appVersion(readFileSync(new URL("../index.html", import.meta.url), "utf8")).split(" ").length, 3);
 
 console.log(`${count} checks passed`);

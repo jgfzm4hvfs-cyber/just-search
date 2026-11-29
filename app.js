@@ -302,6 +302,27 @@ function showSetup() {
   window.scrollTo(0, 0);
 }
 
+// ---------- Updates ----------
+// A home screen app can stay open in the background for days. On coming back to
+// it, it asks its own site for a newer version and loads that.
+
+const VERSION = Logic.appVersion(document.documentElement.innerHTML);
+
+async function checkForUpdate() {
+  const busy = () => document.body.classList.contains("watching"); // never cut off a video
+  if (document.visibilityState !== "visible" || busy()) return;
+  try {
+    const response = await fetch(location.pathname, { cache: "no-cache" });
+    if (!response.ok) return;
+    const latest = Logic.appVersion(await response.text());
+    if (!latest || latest === VERSION || busy()) return;
+    // Reload only once per version, so an old copy that sticks can't cause a loop
+    if (sessionStorage.getItem("justsearch.updated") === latest) return;
+    sessionStorage.setItem("justsearch.updated", latest);
+    location.reload();
+  } catch {} // offline: keep the version that is open
+}
+
 // ---------- Wiring ----------
 
 $("search").addEventListener("submit", (event) => {
@@ -375,3 +396,5 @@ showPlayerHint();
 history.replaceState(null, "");
 renderSpeeds();
 if (!savedKey()) showSetup();
+document.addEventListener("visibilitychange", checkForUpdate);
+checkForUpdate();

@@ -91,6 +91,9 @@ const Logic = {
   },
 
   isShort: (video) => !video.live && !video.upcoming && video.length > 0 && video.length <= 180,
+
+  // Which version of the app a page loads, read from its ?v= numbers
+  appVersion: (html) => (String(html).match(/(?:style\.css|logic\.js|app\.js)\?v=\d+/g) || []).join(" "),
 };
 
 if (typeof module !== "undefined") module.exports = Logic;
