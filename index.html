@@ -17,7 +17,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header>
@@ -56,7 +56,8 @@
     <h1 id="title"></h1>
     <p id="meta"></p>
     <div id="speeds" role="group" aria-label="Playback speed"></div>
-    <p class="hint">Resolution: use the gear in the player.</p>
+    <label id="nativeRow" hidden><input type="checkbox" id="native"> iPhone's full-screen player (no suggestions while watching)</label>
+    <p class="hint" id="hint">Resolution: use the gear in the player.</p>
     <div class="row">
       <button type="button" id="back">← Back</button>
       <a id="external" target="_blank" rel="noopener">Open on YouTube</a>
@@ -73,7 +74,7 @@
   <span>Search and playback by YouTube</span>
 </footer>
 
-<script src="logic.js"></script>
-<script src="app.js"></script>
+<script src="logic.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

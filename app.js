@@ -7,6 +7,8 @@ const API = "https://www.googleapis.com/youtube/v3/";
 const KEY_NAME = "justsearch.key";
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const REGION = "NO"; // results that can be watched in Norway
+// On iPhone a video can open in the phone's own player, which shows no suggestions
+const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
 
 const $ = (id) => document.getElementById(id);
 const state = { videos: [], query: "", nextPage: null, request: 0, player: null, playing: null, speed: 1, scroll: 0 };
@@ -179,7 +181,7 @@ async function play() {
     return problem("The owner or YouTube only allows this video on YouTube itself. Use the link below.");
   }
   const params = new URLSearchParams({
-    autoplay: "1", playsinline: "1", rel: "0", iv_load_policy: "3", enablejsapi: "1",
+    autoplay: "1", playsinline: IPHONE && $("native").checked ? "0" : "1", rel: "0", iv_load_policy: "3", enablejsapi: "1",
     origin: location.origin, start: String(start || 0),
   });
   const frame = element("iframe");
@@ -355,6 +357,21 @@ $("forget").addEventListener("click", () => {
 });
 
 try { $("hideShort").checked = localStorage.getItem("justsearch.hideShort") === "1"; } catch {}
+
+function showPlayerHint() {
+  $("hint").textContent = IPHONE && $("native").checked
+    ? "Close the full-screen video, then tap Back."
+    : "Resolution: use the gear in the player.";
+}
+$("nativeRow").hidden = !IPHONE;
+$("native").checked = true;
+try { $("native").checked = localStorage.getItem("justsearch.inline") !== "1"; } catch {}
+$("native").addEventListener("change", () => {
+  try { localStorage.setItem("justsearch.inline", $("native").checked ? "" : "1"); } catch {}
+  showPlayerHint();
+  if (state.playing) play();
+});
+showPlayerHint();
 history.replaceState(null, "");
 renderSpeeds();
 if (!savedKey()) showSetup();

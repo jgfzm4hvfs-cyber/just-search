@@ -38,6 +38,7 @@ form button { background: var(--text); color: var(--bg); font-weight: 600; }
 #speeds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 #speeds button { flex: 1 0 auto; padding: 9px 6px; font-size: 14px; }
 #speeds button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 600; }
+#nativeRow { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 0 10px; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 
 #setup h2 { font-size: 19px; margin: 12px 0 4px; }
