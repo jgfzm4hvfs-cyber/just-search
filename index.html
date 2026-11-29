@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Only this site's own code and YouTube/Google may be contacted -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://i.ytimg.com; connect-src https://www.googleapis.com; frame-src https://www.youtube-nocookie.com; manifest-src 'self'; base-uri 'none'; form-action 'self'">
+<!-- YouTube's player requires to be told which site it is on -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Just Search">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101114">
+<title>Just Search</title>
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <form id="search" role="search">
+    <input id="q" type="search" placeholder="Search, or paste a video link" aria-label="Search" autocomplete="off" autocapitalize="off" enterkeyhint="search">
+    <button type="submit">Search</button>
+  </form>
+  <div id="options">
+    <select id="order" aria-label="Sort by">
+      <option value="relevance">Best match</option>
+      <option value="date">Newest first</option>
+      <option value="viewCount">Most viewed</option>
+    </select>
+    <label><input type="checkbox" id="hideShort"> Hide videos under 3 min</label>
+  </div>
+</header>
+
+<main>
+  <section id="setup" hidden>
+    <h2>Add your search key</h2>
+    <p>Searching needs your free YouTube Data API key. It is saved on this device only. Playing a pasted link works without it.</p>
+    <form id="keyForm">
+      <input id="key" type="text" placeholder="Paste the key here" aria-label="Search key" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit">Save</button>
+    </form>
+    <button type="button" id="forget" class="quiet" hidden>Remove the saved key</button>
+  </section>
+
+  <section id="watch" hidden>
+    <div id="frame"></div>
+    <div id="finished" hidden>
+      <p>Video finished.</p>
+      <button type="button" id="again">Play again</button>
+    </div>
+    <p id="problem" class="notice" hidden></p>
+    <h1 id="title"></h1>
+    <p id="meta"></p>
+    <div id="speeds" role="group" aria-label="Playback speed"></div>
+    <p class="hint">Resolution: use the gear in the player.</p>
+    <div class="row">
+      <button type="button" id="back">← Back</button>
+      <a id="external" target="_blank" rel="noopener">Open on YouTube</a>
+    </div>
+  </section>
+
+  <p id="message" class="notice" role="status" hidden></p>
+  <ol id="results"></ol>
+  <button type="button" id="more" hidden>More results</button>
+</main>
+
+<footer>
+  <button type="button" id="settings" class="quiet">Search key</button>
+  <span>Search and playback by YouTube</span>
+</footer>
+
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
