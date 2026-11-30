@@ -1,17 +1,23 @@
 // Just Search: search YouTube and play what you pick. No feed, no login,
-// no recommendations of its own. Talks only to Google's search API and
+// no recommendations of its own. Talks only to Google's YouTube API and
 // YouTube's official embedded player.
 "use strict";
 
 const API = "https://www.googleapis.com/youtube/v3/";
 const KEY_NAME = "justsearch.key";
+const LIBRARY_NAME = "justsearch.library"; // saved videos and channels, on this device
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const REGION = "NO"; // results that can be watched in Norway
 // On iPhone a video can open in the phone's own player, which shows no suggestions
 const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
 
 const $ = (id) => document.getElementById(id);
-const state = { videos: [], query: "", nextPage: null, request: 0, player: null, playing: null, speed: 1, scroll: 0 };
+const state = {
+  page: { type: "home" }, // or "search" (key), "folder" (id), "channel" (id)
+  player: null, playing: null, queue: null, speed: 1,
+};
+const searches = new Map(); // what each search has found so far
+const channels = new Map(); // the same for each opened channel
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -20,17 +26,35 @@ function element(tag, className, text) {
   return node;
 }
 
-// The key stays in this browser's storage
-const savedKey = () => {
-  try { return localStorage.getItem(KEY_NAME) || ""; } catch { return ""; }
-};
+function button(text, className, onClick) {
+  const node = element("button", className, text);
+  node.type = "button";
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+// The key and the library stay in this browser's storage
+function stored(name) {
+  try { return localStorage.getItem(name) || ""; } catch { return ""; }
+}
+const savedKey = () => stored(KEY_NAME);
+
+let library = Logic.readLibrary(stored(LIBRARY_NAME));
+
+function keepLibrary() {
+  try {
+    localStorage.setItem(LIBRARY_NAME, JSON.stringify(library));
+  } catch {
+    say("This browser won't let the app save.");
+  }
+}
 
 function say(text) {
   $("message").textContent = text || "";
   $("message").hidden = !text;
 }
 
-// ---------- Search ----------
+// ---------- YouTube's API ----------
 
 async function api(path, params) {
   const url = new URL(path, API);
@@ -45,87 +69,260 @@ async function api(path, params) {
   if (response.ok) return data;
   const error = data.error || {};
   const reasons = JSON.stringify(error);
+  let why = error.message || "YouTube answered with error " + response.status + ".";
   if (/quotaExceeded|rateLimitExceeded|RATE_LIMIT_EXCEEDED/i.test(reasons)) {
-    throw new Error("Today's free searches are used up. They reset around 09:00 Norwegian time. Pasted links still play.");
-  }
-  if (/API_KEY_HTTP_REFERRER_BLOCKED|referer/i.test(reasons)) throw new Error("Your search key doesn't allow this website.");
-  if (/API key not valid|API_KEY_INVALID|keyInvalid/i.test(reasons)) throw new Error("YouTube didn't accept your search key. Check it under Search key.");
-  if (/accessNotConfigured|SERVICE_DISABLED|API_KEY_SERVICE_BLOCKED/i.test(reasons)) throw new Error("Your key isn't set up for YouTube search yet.");
-  throw new Error(error.message || "YouTube answered with error " + response.status + ".");
+    why = (path === "search" ? "Today's free searches are used up." : "Today's free YouTube lookups are used up.")
+      + " They reset around 09:00 Norwegian time. Saved videos and pasted links still play.";
+  } else if (/API_KEY_HTTP_REFERRER_BLOCKED|referer/i.test(reasons)) why = "Your search key doesn't allow this website.";
+  else if (/API key not valid|API_KEY_INVALID|keyInvalid/i.test(reasons)) why = "YouTube didn't accept your search key. Check it under Search key.";
+  else if (/accessNotConfigured|SERVICE_DISABLED|API_KEY_SERVICE_BLOCKED/i.test(reasons)) why = "Your key isn't set up for YouTube search yet.";
+  throw Object.assign(new Error(why), { notFound: /playlistNotFound/.test(reasons) });
 }
 
 async function details(ids) {
   if (!ids.length) return [];
   const data = await api("videos", { part: "snippet,contentDetails,statistics,status", id: ids.join(",") });
   const byId = new Map(data.items.map((item) => [item.id, Logic.toVideo(item)]));
-  return ids.map((id) => byId.get(id)).filter(Boolean); // keep the search order
+  return ids.map((id) => byId.get(id)).filter(Boolean); // keep the order asked for
 }
 
-async function search(more) {
-  if (!savedKey()) return showSetup();
-  const mine = ++state.request; // a newer search makes this one outdated
-  if (!more) {
-    state.videos = [];
-    state.nextPage = null;
-  }
-  say("Searching…");
+const addNew = (list, more) => {
+  const seen = new Set(list.map((item) => item.id));
+  list.push(...more.filter((item) => !seen.has(item.id)));
+};
+
+// ---------- Pages ----------
+// Each page is one step in the browser's history, so Back and the swipe work.
+
+function go(page, replace) {
+  if (!replace) history.replaceState({ ...history.state, scroll: window.scrollY }, "");
+  history[replace ? "replaceState" : "pushState"]({ page }, "");
+  show(page);
+}
+
+function show(page, scroll) {
+  state.page = page;
+  stopWatching();
+  $("setup").hidden = true;
+  render();
+  window.scrollTo(0, scroll || 0);
+}
+
+// Redraws, unless something else has taken the screen in the meantime
+function renderIfOn(type, id) {
+  const page = state.page;
+  if (!state.playing && page.type === type && (page.key || page.id) === id) render();
+}
+
+function render() {
+  const { type, key, id } = state.page;
+  $("home").hidden = type !== "home";
+  $("pagehead").hidden = type === "home";
+  $("options").hidden = type === "folder";
+  $("order").hidden = type === "channel";
+  $("pageActions").replaceChildren();
+  $("renameForm").hidden = true;
+  $("folderForm").hidden = true;
+  $("results").replaceChildren();
   $("more").hidden = true;
-  if (!more) $("results").replaceChildren();
-  try {
-    const params = {
-      part: "snippet", type: "video", q: state.query, maxResults: "50",
-      order: $("order").value, safeSearch: "none", regionCode: REGION,
-    };
-    if (more) params.pageToken = state.nextPage;
-    const found = await api("search", params);
-    const videos = await details(found.items.map((item) => item.id.videoId).filter(Boolean));
-    if (mine !== state.request) return;
-    const seen = new Set(state.videos.map((v) => v.id));
-    state.videos.push(...videos.filter((v) => !seen.has(v.id)));
-    state.nextPage = found.nextPageToken || null;
-    renderResults();
-  } catch (error) {
-    if (mine !== state.request) return;
-    renderResults();
-    say(error.message);
-  }
+  say("");
+  if (type === "search" && searches.has(key)) return renderSearch(searches.get(key));
+  if (type === "folder" && Logic.folder(library, id)) return renderFolder(Logic.folder(library, id));
+  if (type === "channel" && channels.has(id)) return renderChannel(channels.get(id));
+  if (type !== "home") return go({ type: "home" }, true); // the page is gone
+  renderHome();
 }
 
-function renderResults() {
+function listVideos(videos) {
   const hide = $("hideShort").checked;
-  const shown = state.videos.filter((video) => !(hide && Logic.isShort(video)));
-  $("results").replaceChildren(...shown.map(resultRow));
-  $("more").hidden = !state.nextPage;
-  if (shown.length) say("");
-  else if (state.videos.length) say("Only short videos here. Untick the box to see them.");
-  else say(state.query ? "No videos found." : "");
+  const shown = videos.filter((video) => !(hide && Logic.isShort(video)));
+  $("results").append(...shown.map(videoRow));
+  return shown.length;
 }
 
-function resultRow(video) {
+const SHORTS_ONLY = "Only short videos here. Untick the box to see them.";
+
+function videoRow(video) {
   const row = element("li");
-  const button = element("button", "result");
-  button.type = "button";
+  const link = button(null, "result", () => open(video, 0));
   const picture = element("span", "picture");
-  const image = element("img");
-  image.src = video.thumbnail;
-  image.alt = "";
-  image.loading = "lazy";
-  picture.append(image);
+  if (video.thumbnail) {
+    const image = element("img");
+    image.src = video.thumbnail;
+    image.alt = "";
+    image.loading = "lazy";
+    picture.append(image);
+  }
   const length = video.live ? "LIVE" : video.upcoming ? "SOON" : video.length ? Logic.clock(video.length) : "";
   if (length) picture.append(element("span", video.live ? "length live" : "length", length));
 
   const words = element("span", "words");
   const facts = [video.views != null ? Logic.compact(video.views) + " views" : "", Logic.ago(video.published)];
   words.append(
-    element("span", "name", video.title),
-    element("span", "small", video.channel),
+    element("span", "name", video.gone ? "No longer on YouTube" : video.title || "Saved video"),
+    element("span", "small", video.channel || ""),
     element("span", "small", facts.filter(Boolean).join(" · "))
   );
-  if (!video.playableHere) words.append(element("span", "small outside", "Plays on YouTube only"));
-  button.append(picture, words);
-  button.addEventListener("click", () => open(video, 0));
-  row.append(button);
+  if (video.playableHere === false) words.append(element("span", "small outside", "Plays on YouTube only"));
+  link.append(picture, words);
+  row.append(link);
   return row;
+}
+
+// A plain row that leads somewhere: a folder or a channel
+function lineRow(name, note, onClick) {
+  const row = element("li");
+  const link = button(null, "", onClick);
+  link.append(element("span", "name", name), element("span", "small", note));
+  row.append(link);
+  return row;
+}
+
+// ---------- Home: saved folders and channels ----------
+
+function renderHome() {
+  $("folders").replaceChildren(...library.folders.map((folder) =>
+    lineRow(folder.name, folder.videos.length + " saved ›", () => go({ type: "folder", id: folder.id }))));
+  const sorted = [...library.channels].sort((a, b) => a.title.localeCompare(b.title));
+  $("channels").replaceChildren(...sorted.map((channel) =>
+    lineRow(channel.title || "Channel no longer on YouTube", "›", () => openChannel(channel.id, channel.title))));
+  $("noChannels").hidden = library.channels.length > 0;
+}
+
+const newFolderId = () => "f" + Date.now().toString(36);
+
+// ---------- One folder ----------
+
+function renderFolder(folder) {
+  $("pageTitle").textContent = folder.name;
+  const videos = Logic.folderVideos(library, folder.id);
+  const actions = $("pageActions");
+  if (Logic.playable(videos).length) actions.append(button("▶ Play all", "primary", () => playAll(folder)));
+  actions.append(button("Rename", "", () => {
+    $("renameForm").hidden = false;
+    $("renameName").value = folder.name;
+    $("renameName").focus();
+  }));
+  const remove = button("Delete folder", "", () => {
+    if (!remove.dataset.sure) { // asks for a second tap
+      remove.dataset.sure = "yes";
+      remove.textContent = videos.length ? `Tap again to delete (${videos.length} saved)` : "Tap again to delete";
+      return;
+    }
+    Logic.removeFolder(library, folder.id);
+    keepLibrary();
+    history.back();
+  });
+  actions.append(remove);
+  $("results").append(...videos.map(videoRow));
+  if (!videos.length) say(`Nothing saved here yet. Open a video and tap “+ ${folder.name}”.`);
+}
+
+// ---------- Search ----------
+
+function runSearch(query, replace) {
+  const order = $("order").value;
+  const key = order + "|" + query;
+  searches.set(key, { key, query, order, videos: [], channels: [], nextPage: null });
+  go({ type: "search", key }, replace);
+  loadSearch(searches.get(key));
+}
+
+async function loadSearch(search) {
+  if (search.loading) return;
+  search.loading = true;
+  search.error = "";
+  renderIfOn("search", search.key);
+  try {
+    const params = {
+      part: "snippet", q: search.query, maxResults: "50", order: search.order, safeSearch: "none", regionCode: REGION,
+      type: search.order === "relevance" ? "video,channel" : "video", // channels come along for free
+    };
+    if (search.nextPage) params.pageToken = search.nextPage;
+    const found = await api("search", params);
+    if (!search.nextPage) {
+      search.channels = found.items.filter((item) => item.id.channelId).slice(0, 3)
+        .map((item) => ({ id: item.id.channelId, title: Logic.plain(item.snippet.title) }));
+    }
+    addNew(search.videos, await details(found.items.map((item) => item.id.videoId).filter(Boolean)));
+    search.nextPage = found.nextPageToken || null;
+  } catch (error) {
+    search.error = error.message;
+  }
+  search.loading = false;
+  renderIfOn("search", search.key);
+}
+
+function renderSearch(search) {
+  $("pageTitle").textContent = search.query;
+  $("order").value = search.order;
+  $("results").append(...search.channels.map((channel) => {
+    const row = lineRow(channel.title, "Channel · newest videos ›", () => openChannel(channel.id, channel.title));
+    row.className = "channel";
+    return row;
+  }));
+  const shown = listVideos(search.videos);
+  $("more").hidden = !search.nextPage || search.loading;
+  if (search.loading) say("Searching…");
+  else if (search.error) say(search.error);
+  else if (!shown && search.videos.length) say(SHORTS_ONLY);
+  else if (!shown && !search.channels.length) say("No videos found.");
+}
+
+// ---------- A channel's newest videos ----------
+// Uses the channel's list of uploads, which doesn't count as a search.
+
+function openChannel(id, title, replace) {
+  channels.set(id, { id, title, uploads: "", videos: [], nextPage: null }); // fresh each time
+  go({ type: "channel", id }, replace);
+  loadChannel(channels.get(id));
+}
+
+async function loadChannel(channel) {
+  if (channel.loading) return;
+  channel.loading = true;
+  channel.error = "";
+  renderIfOn("channel", channel.id);
+  try {
+    if (!savedKey()) throw new Error("Add your search key to see a channel's videos.");
+    if (!channel.uploads) {
+      const data = await api("channels", { part: "snippet,contentDetails", id: channel.id });
+      const item = (data.items || [])[0];
+      if (!item) throw new Error("This channel is no longer on YouTube.");
+      channel.title = item.snippet.title;
+      channel.uploads = item.contentDetails.relatedPlaylists.uploads;
+    }
+    const params = { part: "contentDetails", playlistId: channel.uploads, maxResults: "50" };
+    if (channel.nextPage) params.pageToken = channel.nextPage;
+    const list = await api("playlistItems", params).catch((error) => {
+      if (error.notFound) return { items: [] }; // a channel with nothing uploaded
+      throw error;
+    });
+    const videos = await details(list.items.map((item) => item.contentDetails.videoId));
+    videos.sort((a, b) => b.published.localeCompare(a.published));
+    addNew(channel.videos, videos);
+    channel.nextPage = list.nextPageToken || null;
+  } catch (error) {
+    channel.error = error.message;
+  }
+  channel.loading = false;
+  renderIfOn("channel", channel.id);
+}
+
+function renderChannel(channel) {
+  $("pageTitle").textContent = channel.title || "Channel";
+  const saved = library.channels.some((c) => c.id === channel.id);
+  const keep = button(saved ? "✓ Channel saved" : "+ Save channel", saved ? "" : "primary", () => {
+    Logic.toggleChannel(library, channel, Date.now());
+    keepLibrary();
+    render();
+  });
+  $("pageActions").append(keep);
+  const shown = listVideos(channel.videos);
+  $("more").hidden = !channel.nextPage || channel.loading;
+  if (channel.loading) say("Loading…");
+  else if (channel.error) say(channel.error);
+  else if (!shown) say(channel.videos.length ? SHORTS_ONLY : "No videos on this channel.");
 }
 
 // ---------- Player ----------
@@ -150,24 +347,75 @@ function problem(text) {
 }
 
 function showVideoText(video) {
-  $("title").textContent = video.title || "";
-  $("meta").textContent = [video.channel, video.published ? Logic.ago(video.published) : ""].filter(Boolean).join(" · ");
+  $("title").textContent = video.gone ? "No longer on YouTube" : video.title || "";
+  $("channelLink").textContent = (video.channel || "") + " ›";
+  $("channelLink").hidden = !video.channel || !video.channelId;
+  const channel = $("channelLink").hidden ? video.channel : "";
+  $("meta").textContent = [channel, video.published ? Logic.ago(video.published) : ""].filter(Boolean).join(" · ");
 }
 
-function open(video, start) {
-  if ($("watch").hidden) {
-    state.scroll = window.scrollY;
-    history.pushState({ watching: true }, "");
+// Everything under the player that belongs to the video now chosen
+function showVideo() {
+  const { video } = state.playing;
+  const queue = state.queue;
+  $("queueRow").hidden = !queue;
+  if (queue) {
+    $("queuePlace").textContent = `${queue.name} · ${queue.index + 1} of ${queue.videos.length}`;
+    $("previous").disabled = queue.index === 0;
+    $("next").disabled = queue.index === queue.videos.length - 1;
+  }
+  $("external").href = "https://www.youtube.com/watch?v=" + encodeURIComponent(video.id);
+  showVideoText(video);
+  renderSave();
+  lookUp(video);
+}
+
+// A pasted link comes without details; fetch them, so it can be saved properly
+async function lookUp(video) {
+  if (video.gone || video.channelId || !savedKey()) return;
+  const [found] = await details([video.id]).catch(() => []);
+  if (!found) return;
+  Object.assign(video, found);
+  if (Logic.update(library, video, Date.now())) keepLibrary();
+  if (state.playing && state.playing.video === video) showVideoText(video);
+}
+
+function open(video, start, queue) {
+  if (!state.playing) {
+    history.replaceState({ ...history.state, scroll: window.scrollY }, "");
+    history.pushState({ page: state.page, watching: true }, "");
   }
   state.playing = { video, start };
+  state.queue = queue || null;
   document.body.classList.add("watching");
   $("setup").hidden = true;
   $("watch").hidden = false;
   say("");
-  showVideoText(video);
-  $("external").href = "https://www.youtube.com/watch?v=" + encodeURIComponent(video.id);
+  showVideo();
   window.scrollTo(0, 0);
   play();
+}
+
+function playAll(folder) {
+  const videos = Logic.playable(Logic.folderVideos(library, folder.id));
+  open(videos[0], 0, { name: folder.name, videos, index: 0 });
+}
+
+// Another video from the folder being played. It reuses the running player,
+// because a phone won't let a new one start playing without a tap.
+function playFromQueue(index) {
+  const queue = state.queue;
+  if (!queue || !queue.videos[index]) return;
+  queue.back = index < queue.index;
+  queue.index = index;
+  state.playing = { video: queue.videos[index], start: 0 };
+  showVideo();
+  const player = state.player;
+  if (!player || !player.heard) return play();
+  problem("");
+  player.speed = "unset";
+  player.started = false;
+  command("loadVideoById", state.playing.video.id);
 }
 
 async function play() {
@@ -176,9 +424,10 @@ async function play() {
   problem("");
   $("finished").hidden = true;
   $("frame").hidden = false;
-  if (video.playableHere === false) {
+  if (video.gone || video.playableHere === false) {
     $("frame").hidden = true;
-    return problem("The owner or YouTube only allows this video on YouTube itself. Use the link below.");
+    return problem(video.gone ? "This video is no longer on YouTube. Tap its folder below to remove it."
+      : "The owner or YouTube only allows this video on YouTube itself. Use the link below.");
   }
   const params = new URLSearchParams({
     autoplay: "1", playsinline: IPHONE && $("native").checked ? "0" : "1", rel: "0", iv_load_policy: "3", enablejsapi: "1",
@@ -229,11 +478,14 @@ function onPlayerMessage(event) {
 
   // A pasted link may have no title yet; the player knows it
   const video = state.playing.video;
-  if (!video.title && info.videoData && info.videoData.title) {
-    video.title = info.videoData.title;
-    video.channel = info.videoData.author;
+  const told = info.videoData;
+  if (!video.title && !video.gone && told && told.title && (told.video_id || video.id) === video.id) {
+    video.title = told.title;
+    video.channel = told.author;
     showVideoText(video);
+    if (Logic.update(library, video, Date.now())) keepLibrary();
   }
+  if (info.playerState === PLAYING) player.started = true;
   if (info.playerState === PLAYING && player.speed === "unset") {
     player.speed = "asked";
     command("setPlaybackRate", state.speed);
@@ -245,11 +497,24 @@ function onPlayerMessage(event) {
       renderSpeeds();
     }
   }
-  // Close the player at the end, so no wall of suggested videos appears
-  if (info.playerState === ENDED) finish();
+  // "Ended" counts once per video: the player repeats it while the next one loads
+  if (info.playerState === ENDED && player.started) {
+    player.started = false;
+    const queue = state.queue;
+    if (queue && queue.index < queue.videos.length - 1) playFromQueue(queue.index + 1);
+    else finish(); // close the player, so no wall of suggested videos appears
+  }
 }
 
 function playerFailed(code) {
+  const queue = state.queue;
+  const onward = queue ? queue.index + (queue.back ? -1 : 1) : -1; // keep going the same way
+  if (queue && queue.videos[onward]) {
+    playFromQueue(onward);
+    const note = "Skipped a video that can't play here.";
+    problem(note);
+    return setTimeout(() => { if ($("problem").textContent === note) problem(""); }, 6000);
+  }
   removePlayer();
   $("frame").hidden = true;
   const why = code === 101 || code === 150
@@ -261,26 +526,44 @@ function playerFailed(code) {
 
 function finish() {
   removePlayer();
+  problem("");
   $("frame").hidden = true;
   $("finished").hidden = false;
+  $("finishedText").textContent = state.queue ? "Folder finished." : "Video finished.";
 }
 
-function closeWatch() {
+function stopWatching() {
   state.playing = null;
+  state.queue = null;
   removePlayer();
   document.body.classList.remove("watching");
   $("watch").hidden = true;
-  renderResults();
-  if (!savedKey()) return showSetup(); // nothing to search with yet
-  window.scrollTo(0, state.scroll);
+}
+
+// The "save to folder" buttons under the player
+function renderSave() {
+  const { video } = state.playing;
+  $("newChipForm").hidden = true;
+  const chips = library.folders.map((folder) => {
+    const inside = folder.videos.includes(video.id);
+    const chip = button((inside ? "✓ " : "+ ") + folder.name, "", () => {
+      Logic.toggleSaved(library, folder.id, video, Date.now());
+      keepLibrary();
+      renderSave();
+    });
+    chip.setAttribute("aria-pressed", String(inside));
+    return chip;
+  });
+  chips.push(button("New folder…", "", () => {
+    $("newChipForm").hidden = false;
+    $("newChipName").focus();
+  }));
+  $("chips").replaceChildren(...chips);
 }
 
 function renderSpeeds() {
   $("speeds").replaceChildren(...SPEEDS.map((speed) => {
-    const button = element("button", "", speed + "×");
-    button.type = "button";
-    button.setAttribute("aria-pressed", String(speed === state.speed));
-    button.addEventListener("click", () => {
+    const choice = button(speed + "×", "", () => {
       state.speed = speed;
       if (state.player) {
         state.player.speed = "asked";
@@ -288,14 +571,40 @@ function renderSpeeds() {
       }
       renderSpeeds();
     });
-    return button;
+    choice.setAttribute("aria-pressed", String(speed === state.speed));
+    return choice;
   }));
+}
+
+// ---------- Keeping saved details current ----------
+
+async function refreshSaved() {
+  if (!savedKey()) return;
+  const stale = Logic.stale(library, Date.now());
+  if (!stale.videos.length && !stale.channels.length) return;
+  try {
+    for (let i = 0; i < stale.videos.length; i += 50) {
+      const ids = stale.videos.slice(i, i + 50);
+      Logic.refreshVideos(library, ids, await details(ids), Date.now());
+    }
+    for (let i = 0; i < stale.channels.length; i += 50) {
+      const ids = stale.channels.slice(i, i + 50);
+      const data = await api("channels", { part: "snippet", id: ids.join(","), maxResults: "50" });
+      const found = (data.items || []).map((item) => ({ id: item.id, title: item.snippet.title }));
+      Logic.refreshChannels(library, ids, found, Date.now());
+    }
+  } catch {} // tried again next time
+  keepLibrary();
+  if (!state.playing && (state.page.type === "home" || state.page.type === "folder")) render();
 }
 
 // ---------- Search key ----------
 
 function showSetup() {
-  if (!$("watch").hidden) history.back();
+  if (state.playing) { // leave the video first, then show this
+    state.wantsSetup = true;
+    return history.back();
+  }
   $("setup").hidden = false;
   $("forget").hidden = !savedKey();
   say("");
@@ -331,30 +640,84 @@ $("search").addEventListener("submit", (event) => {
   if (!text) return;
   $("q").blur();
   const link = Logic.videoFromLink(text);
-  if (link) return open({ id: link.id, title: "", channel: "" }, link.start);
-  if (!$("watch").hidden) {
-    state.playing = null;
-    removePlayer();
-    document.body.classList.remove("watching");
-    $("watch").hidden = true;
-    history.replaceState(null, "");
+  if (link) return open(library.videos[link.id] || { id: link.id, title: "", channel: "" }, link.start);
+  if (!savedKey()) {
+    state.waiting = text; // searched for as soon as a key is saved
+    return showSetup();
   }
-  $("setup").hidden = true;
-  state.query = text;
-  window.scrollTo(0, 0);
-  search(false);
+  runSearch(text, !!state.playing || state.page.type === "search");
 });
 
-$("order").addEventListener("change", () => { if (state.query) search(false); });
+$("order").addEventListener("change", () => {
+  if (state.page.type === "search") runSearch(searches.get(state.page.key).query, true);
+});
 $("hideShort").addEventListener("change", () => {
   try { localStorage.setItem("justsearch.hideShort", $("hideShort").checked ? "1" : ""); } catch {}
-  if (state.videos.length) renderResults();
+  render();
 });
-$("more").addEventListener("click", () => search(true));
+$("more").addEventListener("click", () => {
+  if (state.page.type === "search") loadSearch(searches.get(state.page.key));
+  else loadChannel(channels.get(state.page.id));
+});
+$("up").addEventListener("click", () => history.back());
 $("back").addEventListener("click", () => history.back());
-$("again").addEventListener("click", () => { state.playing.start = 0; play(); });
-window.addEventListener("popstate", () => { if (!$("watch").hidden) closeWatch(); });
+$("again").addEventListener("click", () => {
+  if (state.queue) Object.assign(state.queue, { index: 0, back: false });
+  state.playing = { video: state.queue ? state.queue.videos[0] : state.playing.video, start: 0 };
+  showVideo();
+  play();
+});
+$("previous").addEventListener("click", () => playFromQueue(state.queue.index - 1));
+$("next").addEventListener("click", () => playFromQueue(state.queue.index + 1));
+$("channelLink").addEventListener("click", () => {
+  const { channelId, channel } = state.playing.video;
+  openChannel(channelId, channel, true); // Back then leads to the list, not the video
+});
+
+$("addFolder").addEventListener("click", () => {
+  $("folderForm").hidden = false;
+  $("folderName").focus();
+});
+$("folderForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!Logic.addFolder(library, $("folderName").value, newFolderId())) return;
+  $("folderName").value = "";
+  keepLibrary();
+  render();
+});
+$("renameForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = $("renameName").value.trim();
+  if (!name) return;
+  Logic.folder(library, state.page.id).name = name;
+  keepLibrary();
+  render();
+});
+$("newChipForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const folder = Logic.addFolder(library, $("newChipName").value, newFolderId());
+  if (!folder) return;
+  $("newChipName").value = "";
+  if (!folder.videos.includes(state.playing.video.id)) Logic.toggleSaved(library, folder.id, state.playing.video, Date.now());
+  keepLibrary();
+  renderSave();
+});
+
+window.addEventListener("popstate", () => {
+  const entry = history.state || {};
+  show(entry.page || { type: "home" }, entry.scroll);
+  if (state.page.type === "home") $("q").value = "";
+  const asked = state.wantsSetup;
+  state.wantsSetup = false;
+  if (asked || (!savedKey() && state.page.type === "home")) showSetup(); // nothing to search with yet
+});
 window.addEventListener("message", onPlayerMessage);
+window.addEventListener("storage", (event) => { // saved in another tab
+  if (event.key !== LIBRARY_NAME) return;
+  library = Logic.readLibrary(event.newValue);
+  if (state.playing) renderSave();
+  else render();
+});
 
 $("settings").addEventListener("click", () => ($("setup").hidden ? showSetup() : ($("setup").hidden = true)));
 $("keyForm").addEventListener("submit", (event) => {
@@ -368,8 +731,11 @@ $("keyForm").addEventListener("submit", (event) => {
   }
   $("key").value = "";
   $("setup").hidden = true;
-  if (state.query) search(false);
+  if (state.waiting) runSearch(state.waiting, state.page.type === "search");
+  else if (state.page.type === "channel") loadChannel(channels.get(state.page.id));
   else say("Key saved. Search for something.");
+  state.waiting = "";
+  refreshSaved();
 });
 $("forget").addEventListener("click", () => {
   try { localStorage.removeItem(KEY_NAME); } catch {}
@@ -393,8 +759,16 @@ $("native").addEventListener("change", () => {
   if (state.playing) play();
 });
 showPlayerHint();
-history.replaceState(null, "");
+history.scrollRestoration = "manual";
+history.replaceState({ page: state.page }, "");
 renderSpeeds();
+render();
 if (!savedKey()) showSetup();
-document.addEventListener("visibilitychange", checkForUpdate);
+// Ask the browser not to clear saved videos when it tidies up storage
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+document.addEventListener("visibilitychange", () => {
+  checkForUpdate();
+  if (document.visibilityState === "visible") refreshSaved();
+});
 checkForUpdate();
+refreshSaved();

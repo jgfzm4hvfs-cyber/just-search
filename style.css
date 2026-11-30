@@ -16,6 +16,21 @@ form button { background: var(--text); color: var(--bg); font-weight: 600; }
 #options { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; color: var(--dim); font-size: 14px; }
 #options select { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: 14px; }
 
+#pagehead { display: flex; align-items: center; gap: 10px; margin: 6px 0 10px; }
+#pagehead button { flex: none; padding: 8px 12px; font-size: 14px; }
+#pagehead h2 { font-size: 18px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+#pageActions { display: flex; flex-wrap: wrap; gap: 8px; }
+#pageActions:not(:empty) { margin-bottom: 8px; }
+.primary { background: var(--text); color: var(--bg); font-weight: 600; }
+button:disabled { opacity: .35; cursor: default; }
+#renameForm, #newChipForm, #folderForm { margin-bottom: 10px; }
+
+/* Folders and channels: one tappable line each */
+#home h2 { font-size: 17px; margin: 14px 0 8px; }
+.lines { list-style: none; margin: 0; padding: 0; }
+.lines button, .channel button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; text-align: left; margin-bottom: 6px; padding: 13px 14px; }
+.lines .small, .channel .small { flex: none; }
+
 #results { list-style: none; margin: 0; padding: 0; }
 .result { display: flex; gap: 12px; width: 100%; text-align: left; background: none; padding: 8px 0; border-radius: 0; }
 .picture { position: relative; flex: none; width: 42%; max-width: 240px; aspect-ratio: 16 / 9; background: var(--panel); border-radius: 8px; overflow: hidden; align-self: flex-start; }
@@ -28,7 +43,7 @@ form button { background: var(--text); color: var(--bg); font-weight: 600; }
 .outside { color: var(--accent); }
 #more { display: block; width: 100%; margin: 12px 0; }
 /* While a video is open, no other videos are listed */
-body.watching #results, body.watching #more, body.watching #options { display: none; }
+body.watching #results, body.watching #more, body.watching #options, body.watching #home, body.watching #pagehead, body.watching #pageActions, body.watching #renameForm { display: none !important; }
 .notice { background: var(--panel); border-radius: 10px; padding: 12px 14px; }
 
 #frame { width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: #000; }
@@ -37,9 +52,14 @@ body.watching #results, body.watching #more, body.watching #options { display: n
 #finished button { background: var(--text); color: var(--bg); font-weight: 600; }
 #watch h1 { font-size: 18px; margin: 12px 0 2px; overflow-wrap: anywhere; }
 #meta, .hint { color: var(--dim); font-size: 13px; margin: 0 0 10px; }
-#speeds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+#speeds, #chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 #speeds button { flex: 1 0 auto; padding: 9px 6px; font-size: 14px; }
-#speeds button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 600; }
+#chips button { padding: 9px 12px; font-size: 14px; }
+#speeds button[aria-pressed="true"], #chips button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 600; }
+.label { color: var(--dim); font-size: 13px; margin: 0 0 5px; }
+#channelLink { background: none; padding: 4px 0; color: var(--accent); font-weight: 600; text-align: left; }
+#queueRow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; color: var(--dim); font-size: 14px; text-align: center; }
+#queueRow button { flex: none; color: var(--text); padding: 8px 12px; }
 #nativeRow { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 0 10px; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 

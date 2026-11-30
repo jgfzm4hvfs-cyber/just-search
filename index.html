@@ -17,7 +17,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header>
@@ -49,12 +49,25 @@
   <section id="watch" hidden>
     <div id="frame"></div>
     <div id="finished" hidden>
-      <p>Video finished.</p>
+      <p id="finishedText">Video finished.</p>
       <button type="button" id="again">Play again</button>
+    </div>
+    <div id="queueRow" hidden>
+      <button type="button" id="previous">‹ Previous</button>
+      <span id="queuePlace"></span>
+      <button type="button" id="next">Next ›</button>
     </div>
     <p id="problem" class="notice" hidden></p>
     <h1 id="title"></h1>
+    <button type="button" id="channelLink" hidden></button>
     <p id="meta"></p>
+    <p class="label">Save to</p>
+    <div id="chips" role="group" aria-label="Save to folder"></div>
+    <form id="newChipForm" hidden>
+      <input id="newChipName" type="text" maxlength="40" placeholder="Folder name" aria-label="New folder name" autocomplete="off">
+      <button type="submit">Save here</button>
+    </form>
+    <p class="label">Speed</p>
     <div id="speeds" role="group" aria-label="Playback speed"></div>
     <label id="nativeRow" hidden><input type="checkbox" id="native"> iPhone's full-screen player (no suggestions while watching)</label>
     <p class="hint" id="hint">Resolution: use the gear in the player.</p>
@@ -64,7 +77,31 @@
     </div>
   </section>
 
+  <div id="pagehead" hidden>
+    <button type="button" id="up">← Back</button>
+    <h2 id="pageTitle"></h2>
+  </div>
+  <div id="pageActions"></div>
+  <form id="renameForm" hidden>
+    <input id="renameName" type="text" maxlength="40" aria-label="Folder name" autocomplete="off">
+    <button type="submit">Save name</button>
+  </form>
+
   <p id="message" class="notice" role="status" hidden></p>
+
+  <section id="home" hidden>
+    <h2>Saved</h2>
+    <ul id="folders" class="lines"></ul>
+    <button type="button" id="addFolder" class="quiet">New folder</button>
+    <form id="folderForm" hidden>
+      <input id="folderName" type="text" maxlength="40" placeholder="Folder name" aria-label="New folder name" autocomplete="off">
+      <button type="submit">Add</button>
+    </form>
+    <h2>Channels</h2>
+    <ul id="channels" class="lines"></ul>
+    <p id="noChannels" class="hint">To save a channel, tap its name under a video, then “Save channel”.</p>
+  </section>
+
   <ol id="results"></ol>
   <button type="button" id="more" hidden>More results</button>
 </main>
@@ -74,7 +111,7 @@
   <span>Search and playback by YouTube</span>
 </footer>
 
-<script src="logic.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="logic.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

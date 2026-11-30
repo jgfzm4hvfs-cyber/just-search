@@ -44,4 +44,46 @@ check(Logic.appVersion(`<link href="style.css?v=3"><script src="logic.js?v=1"></
 check(Logic.appVersion("<h1>Not found</h1>"), "");
 check(Logic.appVersion(readFileSync(new URL("../index.html", import.meta.url), "utf8")).split(" ").length, 3);
 
+check(Logic.toVideo(item({ snippet: { channelId: "UC1" } })).channelId, "UC1");
+check(Logic.plain("Tom &amp; Jerry&#39;s &quot;best&quot; &lt;3"), `Tom & Jerry's "best" <3`);
+
+// Saved videos and channels
+check(Logic.readLibrary("").folders.map((f) => f.name), ["Songs", "Videos"]);
+check(Logic.readLibrary("{broken").channels, []);
+const library = Logic.newLibrary();
+const song = { id, title: "Song", channel: "Singer", channelId: "UC1", length: 200, views: "99" };
+check(Logic.toggleSaved(library, "songs", song, 1000), true);
+check(Logic.toggleSaved(library, "videos", song, 2000), true);
+check(Logic.folderVideos(library, "songs").map((v) => v.title), ["Song"]);
+check("views" in library.videos[id], false); // view counts are not kept
+check(library.videos[id].checked, 1000);
+check(library.videos[id].thumbnail, `https://i.ytimg.com/vi/${id}/mqdefault.jpg`);
+check(Logic.readLibrary(JSON.stringify(library)), library); // survives being stored
+Logic.toggleSaved(library, "songs", { id: "second", title: "Newer" }, 3000);
+check(Logic.folder(library, "songs").videos, ["second", id]); // newest first
+check(Logic.toggleSaved(library, "songs", song, 4000), false); // second tap takes it out
+check(Object.keys(library.videos).sort(), [id, "second"].sort()); // still in "videos"
+Logic.toggleSaved(library, "videos", song, 4000);
+check(Object.keys(library.videos), ["second"]); // in no folder: forgotten
+check(Logic.addFolder(library, "  songs ", "f1").id, "songs"); // no two folders with one name
+check(Logic.addFolder(library, "   ", "f2"), null);
+check(Logic.addFolder(library, "Gym", "f3").name, "Gym");
+Logic.removeFolder(library, "songs");
+check([library.folders.map((f) => f.id), library.videos], [["videos", "f3"], {}]);
+
+check(Logic.toggleChannel(library, { id: "UC1", title: "Singer" }, 1000), true);
+Logic.toggleSaved(library, "f3", song, 1000);
+const day = 86400000;
+check(Logic.stale(library, 1000 + 24 * day), { videos: [], channels: [] });
+check(Logic.stale(library, 1000 + 26 * day), { videos: [id], channels: ["UC1"] });
+Logic.refreshVideos(library, [id], [{ ...song, title: "Renamed" }], 5000);
+check([library.videos[id].title, library.videos[id].checked], ["Renamed", 5000]);
+Logic.refreshVideos(library, [id], [], 6000); // removed from YouTube
+check(library.videos[id], { id, gone: true, title: "", checked: 6000 });
+check(Logic.playable(Logic.folderVideos(library, "f3")), []);
+check(Logic.playable([{ id: "a" }, { id: "b", playableHere: false }]).map((v) => v.id), ["a"]);
+Logic.refreshChannels(library, ["UC1"], [{ id: "UC1", title: "New name" }], 7000);
+check(library.channels, [{ id: "UC1", title: "New name", checked: 7000 }]);
+check(Logic.toggleChannel(library, { id: "UC1" }, 8000), false);
+
 console.log(`${count} checks passed`);
